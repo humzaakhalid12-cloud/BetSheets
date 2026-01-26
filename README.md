@@ -1,6 +1,6 @@
 # Bet Sheets
 
-A minimal Node.js application that imports X (Twitter) posts from a profile, uses OpenAI to extract betting information, and stores them in a queryable SQLite database.
+A minimal Node.js application that imports X (Twitter) posts from a profile, uses OpenAI to extract betting information, and stores them in a queryable PostgreSQL database.
 
 ## Quick Start
 
@@ -44,11 +44,16 @@ You **must** manually configure these values in the `.env` file:
    - Default: `gpt-4.1-mini`
    - Can be changed to: `gpt-4o-mini`, `gpt-4`, `gpt-3.5-turbo`, etc.
 
+4. **DATABASE_URL** - PostgreSQL connection string
+   - Already configured in `.env.example` with Prisma connection string
+   - Can be overridden if needed
+
 ### Example `.env` file:
 ```
 X_BEARER_TOKEN=your_actual_x_bearer_token_here
 OPENAI_API_KEY=sk-your_actual_openai_api_key_here
 OPENAI_MODEL=gpt-4.1-mini
+DATABASE_URL=postgres://your_connection_string_here
 ```
 
 ## File Structure
@@ -61,11 +66,11 @@ OPENAI_MODEL=gpt-4.1-mini
   - `POST /query` - Executes custom SQL SELECT queries
   - Serves static files from `public/` directory
 
-- **`db.js`** - SQLite database setup and operations:
+- **`db.js`** - PostgreSQL database setup and operations:
   - Creates `tweets` and `bets` tables
   - Sets up indexes for performance
-  - Provides prepared statements for database operations
-  - Database file: `./data.db` (created automatically)
+  - Provides async database functions
+  - Connects to PostgreSQL using connection string from `DATABASE_URL`
 
 - **`parseBets.js`** - OpenAI integration for bet extraction:
   - `parseTweetToBets()` function that uses OpenAI to extract betting information
@@ -91,7 +96,6 @@ OPENAI_MODEL=gpt-4.1-mini
 
 ### Generated Files
 
-- **`data.db`** - SQLite database (created automatically on first run)
 - **`node_modules/`** - Dependencies (created by `npm install`)
 - **`package-lock.json`** - Dependency lock file
 
@@ -133,20 +137,21 @@ OPENAI_MODEL=gpt-4.1-mini
 - ✅ Extracts betting information using OpenAI
 - ✅ Handles implied betting logic (ML, totals, props, units)
 - ✅ Deduplicates bets automatically
-- ✅ Stores data in SQLite for offline querying
+- ✅ Stores data in PostgreSQL database
 - ✅ Concurrency limiting for API calls
 - ✅ Error handling for API failures
 
 ## Notes
 
-- The database file (`data.db`) is created automatically in the project root
+- The database tables are created automatically on first run
 - Re-importing the same profile will skip duplicate tweets and bets
 - OpenAI parsing has a concurrency limit of 2 requests at a time
 - Result grading is not implemented (bets show "N/A" unless explicitly stated in tweet)
+- Uses PostgreSQL database (connection string in `DATABASE_URL`)
 
 ## Troubleshooting
 
 - **"X API authentication failed"** - Check your `X_BEARER_TOKEN` in `.env`
 - **"OpenAI API error"** - Verify your `OPENAI_API_KEY` is correct
 - **Port 3000 already in use** - Change `PORT` in `server.js` or stop the other process
-- **Database errors** - Delete `data.db` to start fresh (loses all data)
+- **Database errors** - Check your `DATABASE_URL` connection string in `.env`

@@ -9,7 +9,7 @@
 require('dotenv').config();
 const express = require('express');
 const path = require('path');
-const { db, insertTweet, insertBet, getBetsByUsername, getTweetById } = require('./db');
+const { pool, insertTweet, insertBet, getBetsByUsername, getTweetById } = require('./db');
 const { parseTweetToBets } = require('./parseBets');
 
 const app = express();
@@ -118,7 +118,7 @@ async function processTweetsWithLimit(tweets, username, limit = 2) {
     const promise = (async () => {
       try {
         // Check if tweet already exists
-        const existing = getTweetById.get(tweet.id);
+        const existing = await getTweetById(tweet.id);
         if (existing) {
           results.skipped++;
           return;
@@ -126,7 +126,7 @@ async function processTweetsWithLimit(tweets, username, limit = 2) {
 
         // Insert tweet
         const tweetUrl = `https://x.com/${username}/status/${tweet.id}`;
-        insertTweet.run(
+        const tweetInserted = await insertTweet(
           tweet.id,
           username,
           tweet.author_id || '',
@@ -135,7 +135,12 @@ async function processTweetsWithLimit(tweets, username, limit = 2) {
           tweetUrl,
           JSON.stringify(tweet)
         );
-        results.inserted++;
+        if (tweetInserted) {
+          results.inserted++;
+        } else {
+          results.skipped++;
+          return;
+        }
 
         // Parse bet if needed
         const parsed = await parseTweetToBets({
@@ -146,30 +151,25 @@ async function processTweetsWithLimit(tweets, username, limit = 2) {
 
         if (parsed.is_bet_post && parsed.bets.length > 0) {
           for (const bet of parsed.bets) {
-            try {
-              insertBet.run(
-                tweet.id,
-                bet.bettor_name,
-                bet.sport,
-                bet.description,
-                bet.book,
-                bet.risk_units,
-                bet.to_win_units,
-                bet.odds,
-                bet.bet_date,
-                bet.result,
-                JSON.stringify(bet),
-                tweet.created_at,
-                username
-              );
+            const betInserted = await insertBet(
+              tweet.id,
+              bet.bettor_name,
+              bet.sport,
+              bet.description,
+              bet.book,
+              bet.risk_units,
+              bet.to_win_units,
+              bet.odds,
+              bet.bet_date,
+              bet.result,
+              JSON.stringify(bet),
+              tweet.created_at,
+              username
+            );
+            if (betInserted) {
               results.betsInserted++;
-            } catch (betError) {
-              // Bet already exists (unique constraint violation)
-              if (betError.message.includes('UNIQUE constraint')) {
-                results.betsSkipped++;
-              } else {
-                throw betError;
-              }
+            } else {
+              results.betsSkipped++;
             }
           }
         }
@@ -241,7 +241,13 @@ app.post('/import', async (req, res) => {
 
     if (parse) {
       // Only process tweets that don't exist yet
-      const newTweets = tweets.filter(tweet => !getTweetById.get(tweet.id));
+      const newTweets = [];
+      for (const tweet of tweets) {
+        const existing = await getTweetById(tweet.id);
+        if (!existing) {
+          newTweets.push(tweet);
+        }
+      }
       
       const processResults = await processTweetsWithLimit(newTweets, username, 2);
       tweetsInserted = processResults.inserted;
@@ -252,14 +258,14 @@ app.post('/import', async (req, res) => {
     } else {
       // Just insert tweets without parsing
       for (const tweet of tweets) {
-        const existing = getTweetById.get(tweet.id);
+        const existing = await getTweetById(tweet.id);
         if (existing) {
           tweetsSkipped++;
           continue;
         }
 
         const tweetUrl = `https://x.com/${username}/status/${tweet.id}`;
-        insertTweet.run(
+        const inserted = await insertTweet(
           tweet.id,
           username,
           tweet.author_id || '',
@@ -268,7 +274,11 @@ app.post('/import', async (req, res) => {
           tweetUrl,
           JSON.stringify(tweet)
         );
-        tweetsInserted++;
+        if (inserted) {
+          tweetsInserted++;
+        } else {
+          tweetsSkipped++;
+        }
       }
     }
 
@@ -288,14 +298,14 @@ app.post('/import', async (req, res) => {
 });
 
 // GET /bets
-app.get('/bets', (req, res) => {
+app.get('/bets', async (req, res) => {
   try {
     const { username } = req.query;
     if (!username) {
       return res.status(400).json({ error: 'username query parameter is required' });
     }
 
-    const bets = getBetsByUsername.all(username);
+    const bets = await getBetsByUsername(username);
     res.json({ bets });
   } catch (error) {
     console.error('Get bets error:', error);
@@ -304,7 +314,7 @@ app.get('/bets', (req, res) => {
 });
 
 // POST /query
-app.post('/query', (req, res) => {
+app.post('/query', async (req, res) => {
   try {
     const { sql } = req.body;
     if (!sql) {
@@ -317,8 +327,8 @@ app.post('/query', (req, res) => {
       return res.status(400).json({ error: 'Only SELECT statements are allowed' });
     }
 
-    const rows = db.prepare(sql).all();
-    res.json({ rows });
+    const result = await pool.query(sql);
+    res.json({ rows: result.rows });
   } catch (error) {
     console.error('Query error:', error);
     res.status(500).json({ error: error.message });

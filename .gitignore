@@ -4,8 +4,8 @@
 # Dependencies
 node_modules/
 
-# Database
-data.db
+# Database (SQLite - no longer used, but keep for reference)
+# data.db
 
 # Logs
 *.log
