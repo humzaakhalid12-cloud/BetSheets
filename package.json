@@ -1,0 +1,15 @@
+{
+  "name": "betsheets",
+  "version": "1.0.0",
+  "description": "Minimal Node.js app to import X posts and extract bets using OpenAI",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "openai": "^6.16.0",
+    "express": "^4.18.2",
+    "better-sqlite3": "^11.0.0",
+    "dotenv": "^16.3.1"
+  }
+}
