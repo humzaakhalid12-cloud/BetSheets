@@ -83,10 +83,71 @@ async function initializeDatabase() {
   }
 }
 
-// Initialize on module load
-initializeDatabase().catch(err => {
-  console.error('Error initializing database:', err);
-});
+// Seed sample bettor "Sample" with fake tweets and bets (idempotent)
+async function seedSampleBettor() {
+  const username = 'Sample';
+  const client = await pool.connect();
+  try {
+    const existing = await client.query(
+      "SELECT tweet_id FROM tweets WHERE username = $1 LIMIT 1",
+      [username]
+    );
+    if (existing.rows.length > 0) {
+      return; // already seeded
+    }
+
+    const tweetId = 'sample-tweet-001';
+    const createdAt = new Date().toISOString();
+    const tweetUrl = `https://x.com/${username}/status/${tweetId}`;
+    await client.query(
+      `INSERT INTO tweets (tweet_id, username, user_id, created_at, text, url, raw_json)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
+       ON CONFLICT (tweet_id) DO NOTHING`,
+      [tweetId, username, 'sample-user-id', createdAt, 'Sample bettor fake tweet.', tweetUrl, '{}']
+    );
+
+    const fakeBets = [
+      { sport: 'NBA', description: 'Lakers -2.5', book: 'DraftKings', risk_units: 2, to_win_units: 1.82, odds: '-110', bet_date: '2026-01-20', result: 'WIN' },
+      { sport: 'NFL', description: 'Chiefs moneyline', book: 'FanDuel', risk_units: 1.5, to_win_units: 1.2, odds: '-125', bet_date: '2026-01-19', result: 'LOSS' },
+      { sport: 'NBA', description: 'LeBron James points over 27.5', book: 'BetMGM', risk_units: 1, to_win_units: 0.91, odds: '-110', bet_date: '2026-01-18', result: 'WIN' },
+      { sport: 'NHL', description: 'Maple Leafs -1.5', book: 'DraftKings', risk_units: 0.5, to_win_units: 0.45, odds: '-110', bet_date: '2026-01-17', result: 'N/A' },
+      { sport: 'NFL', description: 'Bills vs Dolphins over 48.5', book: 'Caesars', risk_units: 2, to_win_units: 1.82, odds: '-110', bet_date: '2026-01-16', result: 'PUSH' },
+      { sport: 'NBA', description: 'Warriors moneyline', book: 'FanDuel', risk_units: 1, to_win_units: 1.5, odds: '+150', bet_date: '2026-01-15', result: 'WIN' },
+      { sport: 'NFL', description: 'Travis Kelce receiving yards over 75.5', book: 'DraftKings', risk_units: 1.5, to_win_units: 1.36, odds: '-110', bet_date: '2026-01-14', result: 'LOSS' },
+      { sport: 'NBA', description: 'Celtics -4.5', book: 'BetMGM', risk_units: 2, to_win_units: 1.82, odds: '-110', bet_date: '2026-01-13', result: 'WIN' },
+      { sport: 'NHL', description: 'Oilers vs Canucks over 6.5', book: 'Caesars', risk_units: 1, to_win_units: 0.91, odds: '-110', bet_date: '2026-01-12', result: 'N/A' },
+      { sport: 'NFL', description: '49ers moneyline', book: 'FanDuel', risk_units: 3, to_win_units: 2.4, odds: '-125', bet_date: '2026-01-11', result: 'WIN' }
+    ];
+
+    const insertBetSql = `
+      INSERT INTO bets (tweet_id, bettor_name, sport, description, book, risk_units, to_win_units, odds, bet_date, result, raw_extraction_json, created_at, username)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+    `;
+    for (const b of fakeBets) {
+      const rawJson = JSON.stringify(b);
+      try {
+        await client.query(insertBetSql, [
+          tweetId, username, b.sport, b.description, b.book, b.risk_units, b.to_win_units,
+          b.odds, b.bet_date, b.result, rawJson, createdAt, username
+        ]);
+      } catch (e) {
+        if (e.code !== '23505') throw e; // ignore unique violation
+      }
+    }
+    console.log('Sample bettor "Sample" seeded with', fakeBets.length, 'fake bets.');
+  } catch (err) {
+    console.error('Seed sample bettor error:', err);
+  } finally {
+    client.release();
+  }
+}
+
+const readyPromise = initializeDatabase()
+  .then(() => seedSampleBettor())
+  .catch(err => {
+    console.error('Error initializing database:', err);
+    throw err;
+  });
 
 // Database operation functions
 async function insertTweet(tweetId, username, userId, createdAt, text, url, rawJson) {
@@ -164,5 +225,7 @@ module.exports = {
   insertTweet,
   insertBet,
   getBetsByUsername,
-  getTweetById
+  getTweetById,
+  seedSampleBettor,
+  ready: readyPromise
 };

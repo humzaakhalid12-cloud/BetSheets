@@ -1,13 +1,12 @@
-const OpenAI = require('openai');
+const { GoogleGenerativeAI } = require('@google/generative-ai');
 
-const openai = new OpenAI({
-  apiKey: process.env.OPENAI_API_KEY
-});
+const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
+const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
 
-const MODEL = process.env.OPENAI_MODEL || 'gpt-4.1-mini';
+const genAI = GEMINI_API_KEY ? new GoogleGenerativeAI(GEMINI_API_KEY) : null;
 
 /**
- * Parse a tweet to extract betting information using OpenAI
+ * Parse a tweet to extract betting information using Gemini
  * @param {Object} params
  * @param {string} params.bettorName - The username of the bettor
  * @param {string} params.tweetText - The text content of the tweet
@@ -18,7 +17,32 @@ const MODEL = process.env.OPENAI_MODEL || 'gpt-4.1-mini';
  * based on actual game outcomes. This would query sports data APIs and
  * update the result field from "N/A" to "WIN", "LOSS", or "PUSH".
  */
+function safeParseJson(text) {
+  if (!text) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    // Try to extract first JSON object
+    const firstBrace = text.indexOf('{');
+    const lastBrace = text.lastIndexOf('}');
+    if (firstBrace !== -1 && lastBrace !== -1 && lastBrace > firstBrace) {
+      const candidate = text.slice(firstBrace, lastBrace + 1);
+      try {
+        return JSON.parse(candidate);
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+}
+
 async function parseTweetToBets({ bettorName, tweetText, tweetCreatedAtISO }) {
+  if (!genAI) {
+    console.error('GEMINI_API_KEY is not configured');
+    return { is_bet_post: false, bets: [] };
+  }
+
   const systemPrompt = `You are a betting data extraction assistant. Extract betting information from tweets.
 
 Extraction rules:
@@ -49,45 +73,57 @@ Extraction rules:
 
 8. Always set bettor_name to the profile username unless tweet explicitly states otherwise.
 
-Return valid JSON only.`;
+Return ONLY valid JSON. No commentary.`;
 
-  const userPrompt = `Extract betting information from this tweet:
+  const userPrompt = `Extract betting information from this tweet.
 
-Bettor: ${bettorName}
-Tweet Date: ${tweetCreatedAtISO}
-Tweet Text: ${tweetText}
+Bettor (profile username): ${bettorName}
+Tweet ISO timestamp: ${tweetCreatedAtISO}
+Tweet text:
+${tweetText}
 
-Return JSON in this exact format:
+Return JSON in this exact format (types are examples, not literals):
 {
-  "is_bet_post": boolean,
+  "is_bet_post": true or false,
   "bets": [
     {
-      "bettor_name": string,
-      "sport": string,
-      "description": string,
-      "book": string,
-      "risk_units": number|null,
-      "to_win_units": number|null,
-      "odds": string|null,
-      "bet_date": string,
-      "result": string
+      "bettor_name": "string",
+      "sport": "string",
+      "description": "string",
+      "book": "string",
+      "risk_units": number or null,
+      "to_win_units": number or null,
+      "odds": "string or null",
+      "bet_date": "YYYY-MM-DD",
+      "result": "WIN" | "LOSS" | "PUSH" | "N/A"
     }
   ]
-}`;
+}
+
+Remember:
+- Do NOT invent teams/players/lines/odds that are not in the tweet.
+- If the tweet is not a bet, respond with {"is_bet_post": false, "bets": []}.`;
 
   try {
-    const response = await openai.chat.completions.create({
-      model: MODEL,
-      messages: [
-        { role: 'system', content: systemPrompt },
-        { role: 'user', content: userPrompt }
-      ],
-      response_format: { type: 'json_object' },
-      temperature: 0.1
+    const model = genAI.getGenerativeModel({
+      model: GEMINI_MODEL,
+      systemInstruction: systemPrompt
     });
 
-    const content = response.choices[0].message.content;
-    const parsed = JSON.parse(content);
+    const result = await model.generateContent({
+      contents: [
+        {
+          role: 'user',
+          parts: [{ text: userPrompt }]
+        }
+      ],
+      generationConfig: {
+        responseMimeType: 'application/json'
+      }
+    });
+
+    const content = result.response.text();
+    const parsed = safeParseJson(content) || { is_bet_post: false, bets: [] };
 
     // Validate structure
     if (typeof parsed.is_bet_post !== 'boolean') {

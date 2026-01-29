@@ -1,13 +1,14 @@
 {
   "name": "betsheets",
   "version": "1.0.0",
-  "description": "Minimal Node.js app to import X posts and extract bets using OpenAI",
+  "description": "Minimal Node.js app to import X posts and extract bets using Gemini",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"
   },
   "dependencies": {
-    "openai": "^6.16.0",
+    "@google/generative-ai": "^0.21.0",
+    "apify-client": "^2.9.1",
     "express": "^4.18.2",
     "pg": "^8.11.3",
     "dotenv": "^16.3.1"
